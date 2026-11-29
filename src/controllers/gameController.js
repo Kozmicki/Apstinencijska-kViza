@@ -1,5 +1,8 @@
 const Game = require("../models/Game");
 const Participation = require("../models/Participation");
+const Payment = require("../models/Payment");
+const { completePaidSession, withdrawalRefund, ensurePaidParticipation } = require("./paymentController");
+const { stripe, stripePaymentsEnabled } = require("../services/stripe");
 const {
   answerDeadline,
   completeExpiredParticipation,
@@ -17,6 +20,11 @@ function publicGame(game) {
     startsAt: game.startsAt,
     endsAt: gameEndsAt(game),
     secondsPerQuestion: game.secondsPerQuestion,
+    entryFeeCents: game.entryFeeCents || 0,
+    firstPrizeCents: game.firstPrizeCents || 0,
+    secondPrize: game.secondPrize || "",
+    thirdPrize: game.thirdPrize || "",
+    luckyLoserPrize: game.luckyLoserPrize || "",
     categories: game.categories || [],
     questionCount: game.questions.length,
     acceptingPlayers: !isGameExpired(game),
@@ -44,12 +52,24 @@ async function joinGame(req, res) {
   if (isGameExpired(game)) {
     return res.status(410).json({ error: "Ova igra je završila i više se nije moguće prijaviti.", endsAt: gameEndsAt(game) });
   }
+  let participation;
+  if ((game.entryFeeCents || 0) > 0) {
+    const payment = await Payment.findOne({ game: game.id, user: req.user.id, status: "paid" });
+    if (!payment) {
+      return res.status(402).json({ error: "Za sudjelovanje prvo morate uplatiti kotizaciju.", paymentRequired: true });
+    }
+    participation = await ensurePaidParticipation(payment);
+    if (!participation) {
+      return res.status(409).json({ error: "Status uplate se promijenio. Osvježite stranicu." });
+    }
+  } else {
+    participation = await Participation.findOneAndUpdate(
+      { game: game.id, user: req.user.id },
+      { $setOnInsert: { game: game.id, user: req.user.id } },
+      { upsert: true, new: true, setDefaultsOnInsert: true },
+    );
+  }
 
-  const participation = await Participation.findOneAndUpdate(
-    { game: game.id, user: req.user.id },
-    { $setOnInsert: { game: game.id, user: req.user.id } },
-    { upsert: true, new: true, setDefaultsOnInsert: true },
-  );
   return res.json({ joined: true, game: publicGame(game), completed: Boolean(participation.completedAt) });
 }
 
@@ -61,6 +81,32 @@ async function leaveGame(req, res) {
   }
   if (isGameExpired(game)) {
     return res.status(409).json({ error: "Igra je završila i više se nije moguće odjaviti." });
+  }
+  if ((game.entryFeeCents || 0) > 0) {
+    const participation = await Participation.findOne({ game: game.id, user: req.user.id });
+    if (participation?.completedAt) {
+      return res.status(409).json({ error: "Već ste odigrali ovu igru i ne možete ponoviti pokušaj." });
+    }
+    const payment = await Payment.findOne({ game: game.id, user: req.user.id });
+    if (payment?.status === "refunded" && payment.refundReason === "withdrawal") {
+      return res.json({ refundStatus: "refunded" });
+    }
+    if (payment && ["paid", "refund_pending", "refund_failed"].includes(payment.status)) {
+      try {
+        const result = await withdrawalRefund(payment, participation, gameEndsAt(game));
+        if (result?.status === "refund_failed") {
+          return res.status(409).json({ error: "Povrat nije uspio. Obratite se administratoru." });
+        }
+        return res.json({ refundStatus: result.status });
+      } catch (error) {
+        if (error.status) return res.status(error.status).json({ error: error.message });
+        throw error;
+      }
+    }
+    if (participation) {
+      return res.status(409).json({ error: "Uplatu nije moguće provjeriti za povrat. Obratite se administratoru." });
+    }
+    return res.status(204).end();
   }
   const removed = await Participation.findOneAndDelete({
     game: game.id,
@@ -79,19 +125,58 @@ async function entryStatus(req, res) {
   if (req.user.role !== "player") {
     return res.status(403).json({ error: "Ova igra namijenjena je igracima." });
   }
-  const participation = await Participation.findOne({ game: game.id, user: req.user.id });
+  let participation = await Participation.findOne({ game: game.id, user: req.user.id });
+  let payment = (game.entryFeeCents || 0) > 0
+    ? await Payment.findOne({ game: game.id, user: req.user.id })
+    : null;
+  if (payment?.status === "pending" && payment.stripeSessionId) {
+    if (!stripePaymentsEnabled) {
+      return res.status(503).json({ error: "Provjera uplate trenutačno nije dostupna." });
+    }
+    const session = await stripe.checkout.sessions.retrieve(payment.stripeSessionId);
+    if (session.status === "complete" && session.payment_status === "paid") {
+      await completePaidSession(session);
+      payment = await Payment.findOne({ game: game.id, user: req.user.id });
+      if (payment?.status === "pending") {
+        console.error("Potvrđena Stripe uplata ne odgovara lokalnom zapisu:", payment.id);
+        return res.status(409).json({ error: "Uplatu nije moguće uskladiti. Obratite se administratoru." });
+      }
+    }
+  }
+  if (payment?.status === "refund_pending" && payment.refundReason === "withdrawal") {
+    try {
+      payment = await withdrawalRefund(payment);
+      participation = await Participation.findOne({ game: game.id, user: req.user.id });
+    } catch (error) {
+      if (error.status) return res.status(error.status).json({ error: error.message });
+      throw error;
+    }
+  }
+  if (!participation && payment?.status === "paid" && !isGameExpired(game)) {
+    participation = await ensurePaidParticipation(payment);
+    if (!participation) payment = await Payment.findById(payment.id);
+  }
   if (participation && completeExpiredParticipation(participation, game)) {
     await participation.save();
   }
   return res.json({
     joined: Boolean(participation),
     completed: Boolean(participation && participation.completedAt),
+    paymentRequired: (game.entryFeeCents || 0) > 0,
+    paymentStatus: payment?.status || "unpaid",
     expired: isGameExpired(game),
     endsAt: gameEndsAt(game),
   });
 }
 
 async function getParticipation(game, userId, res) {
+  if (
+    (game.entryFeeCents || 0) > 0 &&
+    !await Payment.exists({ game: game.id, user: userId, status: "paid" })
+  ) {
+    res.status(402).json({ error: "Za sudjelovanje prvo morate uplatiti kotizaciju.", paymentRequired: true });
+    return null;
+  }
   const participation = await Participation.findOne({ game: game.id, user: userId });
   if (!participation) {
     res.status(403).json({ error: "Prvo se morate prijaviti u igru prije pocetka." });
@@ -199,25 +284,35 @@ async function myGames(req, res) {
     return res.status(403).json({ error: "Ova stranica namijenjena je igracima." });
   }
   const entries = await Participation.find({ user: req.user.id })
-    .populate("game", "title code startsAt secondsPerQuestion categories questions")
+    .populate("game", "title code startsAt secondsPerQuestion entryFeeCents firstPrizeCents secondPrize thirdPrize luckyLoserPrize prizeSettlement categories questions")
     .sort({ createdAt: -1 });
   await Promise.all(entries.map((entry) => {
     if (completeExpiredParticipation(entry, entry.game)) return entry.save();
     return undefined;
   }));
-  const games = entries.map((entry) => ({
-    title: entry.game.title,
-    code: entry.game.code,
-    startsAt: entry.game.startsAt,
-    endsAt: gameEndsAt(entry.game),
-    secondsPerQuestion: entry.game.secondsPerQuestion,
-    categories: entry.game.categories || [],
-    questionCount: entry.game.questions.length,
-    completed: Boolean(entry.completedAt),
-    completedAt: entry.completedAt,
-    score: score(entry),
-    playerUrl: `/game.html?code=${encodeURIComponent(entry.game.code)}`,
-  }));
+  const games = entries.map((entry) => {
+    const award = entry.game.prizeSettlement?.awards.find((item) => String(item.user) === String(req.user.id));
+    return {
+      title: entry.game.title,
+      code: entry.game.code,
+      startsAt: entry.game.startsAt,
+      endsAt: gameEndsAt(entry.game),
+      secondsPerQuestion: entry.game.secondsPerQuestion,
+      entryFeeCents: entry.game.entryFeeCents || 0,
+      firstPrizeCents: entry.game.firstPrizeCents || 0,
+      secondPrize: entry.game.secondPrize || "",
+      thirdPrize: entry.game.thirdPrize || "",
+      luckyLoserPrize: entry.game.luckyLoserPrize || "",
+      prize: award ? { rank: award.rank, kind: award.kind, amountCents: award.amountCents, description: award.description, status: award.status } : null,
+      prizeSettlementStatus: entry.game.prizeSettlement?.status || null,
+      categories: entry.game.categories || [],
+      questionCount: entry.game.questions.length,
+      completed: Boolean(entry.completedAt),
+      completedAt: entry.completedAt,
+      score: score(entry),
+      playerUrl: `/game.html?code=${encodeURIComponent(entry.game.code)}`,
+    };
+  });
   return res.json({ games });
 }
 
@@ -228,8 +323,13 @@ async function availableGames(req, res) {
   const joinedGameIds = await Participation.distinct("game", { user: req.user.id });
   const games = (await Game.find({ _id: { $nin: joinedGameIds } })
     .sort({ startsAt: 1 })
-    .select("title code startsAt secondsPerQuestion categories questions"))
+    .select("title code startsAt secondsPerQuestion entryFeeCents firstPrizeCents secondPrize thirdPrize luckyLoserPrize categories questions"))
     .filter((game) => !isGameExpired(game));
+  const payments = await Payment.find({
+    user: req.user.id,
+    game: { $in: games.map((game) => game.id) },
+  }).select("game status");
+  const paymentStatuses = new Map(payments.map((payment) => [String(payment.game), payment.status]));
   return res.json({
     games: games.map((game) => ({
       title: game.title,
@@ -237,6 +337,12 @@ async function availableGames(req, res) {
       startsAt: game.startsAt,
       endsAt: gameEndsAt(game),
       secondsPerQuestion: game.secondsPerQuestion,
+      entryFeeCents: game.entryFeeCents || 0,
+      firstPrizeCents: game.firstPrizeCents || 0,
+      secondPrize: game.secondPrize || "",
+      thirdPrize: game.thirdPrize || "",
+      luckyLoserPrize: game.luckyLoserPrize || "",
+      paymentStatus: paymentStatuses.get(String(game.id)) || "unpaid",
       categories: game.categories || [],
       questionCount: game.questions.length,
       playerUrl: `/game.html?code=${encodeURIComponent(game.code)}`,

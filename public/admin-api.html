@@ -48,12 +48,14 @@
                 <tr><td><span class="api-method post">POST</span></td><td><code>/api/auth/register</code></td><td>Javno</td><td>Registracija igrača; tijelo: <code>username</code>, <code>password</code>.</td></tr>
                 <tr><td><span class="api-method get">GET</span></td><td><code>/api/auth/me</code></td><td>Prijavljen</td><td>Trenutačni korisnik i uloga.</td></tr>
                 <tr><td><span class="api-method patch">PATCH</span></td><td><code>/api/auth/me/password</code></td><td>Prijavljen</td><td>Promjena lozinke; tijelo: <code>currentPassword</code>, <code>newPassword</code>.</td></tr>
+                <tr><td><span class="api-method get">GET</span> / <span class="api-method post">POST</span></td><td><code>/api/auth/me/connect</code></td><td>Igrač</td><td>Status i Stripe Connect povezivanje za novčane nagrade.</td></tr>
                 <tr><td><span class="api-method get">GET</span></td><td><code>/api/games/:code</code></td><td>Javno</td><td>Javni detalji igre bez točnih odgovora.</td></tr>
                 <tr><td><span class="api-method get">GET</span></td><td><code>/api/games/:code/leaderboard</code></td><td>Javno</td><td>Rezultati igre poredani po točnim odgovorima.</td></tr>
                 <tr><td><span class="api-method get">GET</span></td><td><code>/api/games/mine</code></td><td>Igrač</td><td>Prijavljene igre i vlastiti rezultati.</td></tr>
                 <tr><td><span class="api-method get">GET</span></td><td><code>/api/games/available</code></td><td>Igrač</td><td>Igre dostupne za prijavu.</td></tr>
-                <tr><td><span class="api-method post">POST</span></td><td><code>/api/games/:code/join</code></td><td>Igrač</td><td>Prijava u igru.</td></tr>
-                <tr><td><span class="api-method delete">DELETE</span></td><td><code>/api/games/:code/join</code></td><td>Igrač</td><td>Odjava iz igre prije završetka.</td></tr>
+                <tr><td><span class="api-method post">POST</span></td><td><code>/api/games/:code/join</code></td><td>Igrač</td><td>Prijava u igru; naplatne igre traže potvrđenu uplatu.</td></tr>
+                <tr><td><span class="api-method post">POST</span></td><td><code>/api/games/:code/payment</code></td><td>Igrač</td><td>Kreiranje ili nastavak Stripe Checkout uplate; vraća <code>checkoutUrl</code>, odnosno <code>joined</code> i <code>playerUrl</code> ako je uplata već potvrđena.</td></tr>
+                <tr><td><span class="api-method delete">DELETE</span></td><td><code>/api/games/:code/join</code></td><td>Igrač</td><td>Odjava nezavršenog pokušaja prije kraja igre; za plaćene igre vraća status povrata kotizacije.</td></tr>
                 <tr><td><span class="api-method get">GET</span></td><td><code>/api/games/:code/entry</code></td><td>Igrač</td><td>Status vlastite prijave.</td></tr>
                 <tr><td><span class="api-method get">GET</span></td><td><code>/api/games/:code/play</code></td><td>Igrač</td><td>Trenutačno pitanje, ponuđeni odgovori i rok; bez točnog odgovora.</td></tr>
                 <tr><td><span class="api-method post">POST</span></td><td><code>/api/games/:code/answer</code></td><td>Igrač</td><td>Slanje odgovora; tijelo: <code>selectedIndex</code> od 0 do 3.</td></tr>
@@ -68,14 +70,18 @@
                 <tr><td><span class="api-method delete">DELETE</span></td><td><code>/api/admin/users/:id</code></td><td>Admin</td><td>Uklanjanje igrača, njegovih prijava i rezultata. Administratorske račune nije moguće ukloniti ovom rutom.</td></tr>
                 <tr><td><span class="api-method get">GET</span></td><td><code>/api/admin/games</code></td><td>Admin</td><td>Popis igara, status, kategorije i poveznice.</td></tr>
                 <tr><td><span class="api-method get">GET</span></td><td><code>/api/admin/winners?categories=Povijest</code></td><td>Admin</td><td>Globalni poredak; ponovi <code>categories</code> za filtriranje. Rezultat i broj pitanja računaju se samo iz odabranih kategorija.</td></tr>
-                <tr><td><span class="api-method post">POST</span></td><td><code>/api/admin/games</code></td><td>Admin</td><td>Kreiranje igre: <code>title</code>, <code>startsAt</code>, <code>questionCount</code>, <code>secondsPerQuestion</code>, opcionalno <code>categories</code>.</td></tr>
+                <tr><td><span class="api-method post">POST</span></td><td><code>/api/admin/games</code></td><td>Admin</td><td>Kreiranje igre: <code>title</code>, <code>startsAt</code>, <code>questionCount</code>, <code>secondsPerQuestion</code>, opcionalno <code>entryFeeCents</code>, <code>firstPrizeCents</code>, <code>secondPrize</code>, <code>thirdPrize</code>, <code>luckyLoserPrize</code> i <code>categories</code>.</td></tr>
                 <tr><td><span class="api-method patch">PATCH</span></td><td><code>/api/admin/games/:id</code></td><td>Admin</td><td>Uređivanje igre prije početka i prijava igrača.</td></tr>
                 <tr><td><span class="api-method delete">DELETE</span></td><td><code>/api/admin/games/:id</code></td><td>Admin</td><td>Brisanje dopuštenih igara i pripadajućih rezultata.</td></tr>
                 <tr><td><span class="api-method get">GET</span></td><td><code>/api/admin/games/:code/winners</code></td><td>Admin</td><td>Završeni pokušaji i poredak po točnim odgovorima.</td></tr>
+                <tr><td><span class="api-method get">GET</span></td><td><code>/api/admin/games/:code/prizes</code></td><td>Admin</td><td>Obračun nagrada, statusi i Lucky loser kandidati.</td></tr>
+                <tr><td><span class="api-method post">POST</span></td><td><code>/api/admin/games/:id/prizes/lucky-loser</code></td><td>Admin</td><td>Odabir izjednačenog kandidata; tijelo: <code>userId</code>.</td></tr>
+                <tr><td><span class="api-method post">POST</span></td><td><code>/api/admin/games/:id/prizes/:awardId/manual-paid</code></td><td>Admin</td><td>Potvrda ručne isplate ili uručenja.</td></tr>
+                <tr><td><span class="api-method post">POST</span></td><td><code>/api/admin/games/:id/prizes/:awardId/retry</code></td><td>Admin</td><td>Ponovni pokušaj nakon odbijanja zbog nedostatnog Stripe stanja.</td></tr>
               </tbody>
             </table>
           </div>
-          <p class="muted mb-0">Uspješni zahtjevi vraćaju JSON (osim CSV izvoza i odgovora <code>204</code>). Greške vraćaju JSON objekt s poljem <code>error</code>. Kategorije igre izostavljene ili poslane kao prazna lista znače sve kategorije.</p>
+          <p class="muted mb-0">Uspješni zahtjevi vraćaju JSON (osim CSV izvoza i odgovora <code>204</code>). Greške vraćaju JSON objekt s poljem <code>error</code>. Kategorije igre izostavljene ili poslane kao prazna lista znače sve kategorije. Prijava u igru s kotizacijom moguća je tek nakon Stripe potvrde uplate.</p>
         </section>
 
         <section class="panel">

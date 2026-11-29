@@ -4,12 +4,16 @@ const User = require("../models/User");
 const Question = require("../models/Question");
 const Game = require("../models/Game");
 const Participation = require("../models/Participation");
+const Payment = require("../models/Payment");
 const serializeQuestionsCsv = require("../services/questionCsv");
 const { completeExpiredParticipation } = require("../services/gameProgress");
 const { gameEndsAt, isGameExpired } = require("../services/gameTiming");
 const { normalizeCategories, categoryFilter } = require("../services/questionCategories");
 const rankPlayers = require("../services/playerRanking");
 const { buildWinnerAttempts, getWinnerCategories } = require("../services/winnerAttempts");
+const { isValidEntryFeeCents } = require("../services/paymentPolicy");
+const { isValidPrizes, luckyLoserAward } = require("../services/prizePolicy");
+const { stripePaymentsEnabled } = require("../services/stripe");
 
 async function sampleQuestions(requestedCount, categories = []) {
   const filter = categoryFilter(categories);
@@ -201,7 +205,21 @@ async function deleteUser(req, res) {
     return res.status(409).json({ error: "Ovom rutom moguće je ukloniti samo igračke račune." });
   }
 
+  if (await Payment.exists({ user: user.id, status: { $in: ["pending", "refund_pending", "refund_failed"] } })) {
+    return res.status(409).json({ error: "Korisnika nije moguće ukloniti dok se naplata ili povrat obrađuje." });
+  }
+  const gameIds = await Participation.distinct("game", { user: user.id });
+  if (await Game.exists({
+    $or: [
+      { "prizeSettlement.awards.user": user.id },
+      { "prizeSettlement.luckyCandidates.user": user.id },
+      { _id: { $in: gameIds }, "prizeSettlement.status": "waiting" },
+    ],
+  })) {
+    return res.status(409).json({ error: "Korisnika nije moguće ukloniti dok postoji evidencija nagrade ili prijava u igru s nagradama." });
+  }
   await Participation.deleteMany({ user: user.id });
+  await Payment.deleteMany({ user: user.id });
   await user.deleteOne();
   return res.status(204).end();
 }
@@ -218,6 +236,10 @@ async function findEditableGame(id, res) {
   }
   if (await Participation.exists({ game: game.id })) {
     res.status(409).json({ error: "Igru nije moguće mijenjati ili brisati nakon prijave igrača." });
+    return null;
+  }
+  if (await Payment.exists({ game: game.id, status: { $nin: ["expired", "refunded"] } })) {
+    res.status(409).json({ error: "Igru nije moguće mijenjati dok postoji aktivna ili plaćena kotizacija." });
     return null;
   }
   return game;
@@ -258,6 +280,36 @@ async function updateGame(req, res) {
     }
     updates.secondsPerQuestion = body.secondsPerQuestion;
   }
+  if (Object.hasOwn(body, "entryFeeCents")) {
+    if (!isValidEntryFeeCents(body.entryFeeCents)) {
+      return res.status(400).json({ error: "Kotizacija mora biti iznos u centima između 0 i 99.999.999." });
+    }
+    if (body.entryFeeCents > 0 && !stripePaymentsEnabled) {
+      return res.status(503).json({ error: "Prije postavljanja kotizacije konfigurirajte Stripe ključeve." });
+    }
+    updates.entryFeeCents = body.entryFeeCents;
+  }
+  if (["firstPrizeCents", "secondPrize", "thirdPrize", "luckyLoserPrize"].some((key) => Object.hasOwn(body, key))) {
+    const prizes = {
+      firstPrizeCents: Object.hasOwn(body, "firstPrizeCents") ? body.firstPrizeCents : game.firstPrizeCents || 0,
+      secondPrize: Object.hasOwn(body, "secondPrize") ? body.secondPrize : game.secondPrize || "",
+      thirdPrize: Object.hasOwn(body, "thirdPrize") ? body.thirdPrize : game.thirdPrize || "",
+      luckyLoserPrize: Object.hasOwn(body, "luckyLoserPrize") ? body.luckyLoserPrize : game.luckyLoserPrize || "",
+    };
+    if (!isValidPrizes(prizes)) {
+      return res.status(400).json({ error: "Provjerite iznos prve nagrade i opise ostalih nagrada (najviše 200 znakova)." });
+    }
+    if (prizes.firstPrizeCents > 0 && !stripePaymentsEnabled) {
+      return res.status(503).json({ error: "Prije postavljanja nagrada konfigurirajte Stripe ključeve." });
+    }
+    updates.firstPrizeCents = prizes.firstPrizeCents;
+    updates.secondPrize = prizes.secondPrize.trim();
+    updates.thirdPrize = prizes.thirdPrize.trim();
+    updates.luckyLoserPrize = prizes.luckyLoserPrize.trim();
+    updates.prizeSettlement = (updates.firstPrizeCents > 0 || updates.secondPrize || updates.thirdPrize || updates.luckyLoserPrize)
+      ? { status: "waiting", awards: [] }
+      : null;
+  }
   if (Object.hasOwn(body, "questionCount") || selectedCategories) {
     const requestedCount = body.questionCount ?? game.questions.length;
     if (!Number.isInteger(requestedCount) || requestedCount < 1) {
@@ -288,6 +340,9 @@ async function updateGame(req, res) {
 async function deleteGame(req, res) {
   const game = await Game.findById(req.params.id);
   if (!game) return res.status(404).json({ error: "Igra nije pronadena." });
+  if (game.prizeSettlement?.status === "planned" || (isGameExpired(game) && game.prizeSettlement?.status === "waiting")) {
+    return res.status(409).json({ error: "Igru nije moguće obrisati jer se obrađuju ili čuvaju nagrade." });
+  }
   if (!isGameExpired(game)) {
     if (game.startsAt <= new Date()) {
       return res.status(409).json({ error: "Igru nije moguće brisati prije završetka." });
@@ -296,9 +351,85 @@ async function deleteGame(req, res) {
       return res.status(409).json({ error: "Igru nije moguće brisati nakon prijave igrača." });
     }
   }
+  if (await Payment.exists({ game: game.id, status: { $nin: ["expired", "refunded"] } })) {
+    return res.status(409).json({ error: "Igru nije moguće obrisati dok postoji aktivna Stripe naplata." });
+  }
   await Participation.deleteMany({ game: game.id });
+  await Payment.deleteMany({ game: game.id });
   await game.deleteOne();
   return res.status(204).end();
+}
+
+async function getPrizes(req, res) {
+  const game = await Game.findOne({ code: req.params.code }).select("prizeSettlement");
+  if (!game) return res.status(404).json({ error: "Igra nije pronađena." });
+  return res.json({
+    status: game.prizeSettlement?.status || null,
+    luckyStatus: game.prizeSettlement?.luckyStatus || "disabled",
+    luckyCandidates: (game.prizeSettlement?.luckyCandidates || []).map((candidate) => ({
+      userId: String(candidate.user), username: candidate.username, answered: candidate.answered,
+    })),
+    awards: (game.prizeSettlement?.awards || []).map((award) => ({
+      id: award.id,
+      username: award.username,
+      rank: award.rank,
+      score: award.score,
+      kind: award.kind,
+      amountCents: award.amountCents,
+      description: award.description,
+      status: award.status,
+      failureCode: award.failureCode,
+      transferId: award.transferId,
+    })),
+  });
+}
+
+async function selectLuckyLoser(req, res) {
+  const game = await Game.findById(req.params.id).select("luckyLoserPrize prizeSettlement");
+  if (!game) return res.status(404).json({ error: "Igra nije pronađena." });
+  const candidate = game.prizeSettlement?.luckyCandidates.find((item) => String(item.user) === req.body?.userId);
+  if (game.prizeSettlement?.luckyStatus !== "pending" || !candidate) {
+    return res.status(409).json({ error: "Igrač nije među kandidatima za Lucky loser nagradu." });
+  }
+  const result = await Game.updateOne(
+    { _id: game.id, "prizeSettlement.luckyStatus": "pending", "prizeSettlement.luckyCandidates.user": candidate.user },
+    {
+      $set: { "prizeSettlement.luckyStatus": "chosen", "prizeSettlement.luckyCandidates": [] },
+      $push: { "prizeSettlement.awards": luckyLoserAward(candidate, game.luckyLoserPrize) },
+    },
+  );
+  if (!result.matchedCount) return res.status(409).json({ error: "Lucky loser nagrada je već dodijeljena." });
+  return res.json({ status: "chosen" });
+}
+
+async function retryPrize(req, res) {
+  const result = await Game.updateOne(
+    { _id: req.params.id, "prizeSettlement.awards": { $elemMatch: {
+      _id: req.params.awardId, status: "review", failureCode: "balance_insufficient", transferId: null,
+    } } },
+    { $set: {
+      "prizeSettlement.awards.$.status": "queued",
+      "prizeSettlement.awards.$.failureCode": null,
+      "prizeSettlement.awards.$.destination": null,
+      "prizeSettlement.awards.$.startedAt": null,
+      "prizeSettlement.awards.$.attemptId": null,
+    } },
+  );
+  if (!result.matchedCount) return res.status(409).json({ error: "Nagradu nije moguće sigurno ponovno poslati. Provjerite status u Stripeu." });
+  return res.json({ status: "queued" });
+}
+
+async function confirmManualPrize(req, res) {
+  const result = await Game.updateOne(
+    { _id: req.params.id, "prizeSettlement.awards": { $elemMatch: { _id: req.params.awardId, status: "manual" } } },
+    { $set: {
+      "prizeSettlement.awards.$.status": "manual_paid",
+      "prizeSettlement.awards.$.manualPaidAt": new Date(),
+      "prizeSettlement.awards.$.manualPaidBy": req.user.id,
+    } },
+  );
+  if (!result.matchedCount) return res.status(409).json({ error: "Nagrada nije dostupna za potvrdu ručne isplate." });
+  return res.json({ status: "manual_paid" });
 }
 
 async function getWinners(req, res) {
@@ -360,7 +491,9 @@ async function listWinners(req, res) {
 
 async function createGame(req, res) {
   const body = req.body || {};
-  const { title, startsAt, questionCount, secondsPerQuestion } = body;
+  const { title, startsAt, questionCount, secondsPerQuestion, entryFeeCents = 0,
+    firstPrizeCents = 0, secondPrize = "", thirdPrize = "", luckyLoserPrize = "" } = body;
+  const prizes = { firstPrizeCents, secondPrize, thirdPrize, luckyLoserPrize };
   const startDate = new Date(startsAt);
   const selectedCategories = Object.hasOwn(body, "categories")
     ? Array.isArray(body.categories) && body.categories.length === 0
@@ -380,12 +513,17 @@ async function createGame(req, res) {
     questionCount < 1 ||
     !Number.isInteger(secondsPerQuestion) ||
     secondsPerQuestion < 5 ||
-    secondsPerQuestion > 600
+    secondsPerQuestion > 600 ||
+    !isValidEntryFeeCents(entryFeeCents) ||
+    !isValidPrizes(prizes)
   ) {
     return res.status(400).json({ error: "Provjerite naziv, vrijeme pocetka, broj pitanja (min. 1) i vrijeme po pitanju (5-600 sekundi)." });
   }
   if (startDate <= new Date()) {
     return res.status(400).json({ error: "Početak igre mora biti u budućnosti kako bi se igrači stigli prijaviti." });
+  }
+  if ((entryFeeCents > 0 || firstPrizeCents > 0) && !stripePaymentsEnabled) {
+    return res.status(503).json({ error: "Prije postavljanja kotizacije konfigurirajte Stripe ključeve." });
   }
 
   const questions = await sampleQuestions(questionCount, selectedCategories);
@@ -398,6 +536,12 @@ async function createGame(req, res) {
     code: crypto.randomBytes(6).toString("hex"),
     startsAt: startDate,
     secondsPerQuestion,
+    entryFeeCents,
+    firstPrizeCents,
+    secondPrize: secondPrize.trim(),
+    thirdPrize: thirdPrize.trim(),
+    luckyLoserPrize: luckyLoserPrize.trim(),
+    prizeSettlement: (firstPrizeCents > 0 || secondPrize.trim() || thirdPrize.trim() || luckyLoserPrize.trim()) ? { status: "waiting", awards: [] } : null,
     categories: selectedCategories,
     questions: questions.map(({ text, categories, choices, correctIndex }) => ({
       text,
@@ -424,9 +568,16 @@ function gameSummary(game) {
     code: game.code,
     startsAt: game.startsAt,
     secondsPerQuestion: game.secondsPerQuestion,
+    entryFeeCents: game.entryFeeCents || 0,
+    firstPrizeCents: game.firstPrizeCents || 0,
+    secondPrize: game.secondPrize || "",
+    thirdPrize: game.thirdPrize || "",
+    luckyLoserPrize: game.luckyLoserPrize || "",
+    prizeSettlementStatus: game.prizeSettlement?.status || null,
     categories: game.categories || [],
     questionCount,
     participantCount: game.participantCount ?? 0,
+    activePaymentCount: game.activePaymentCount ?? 0,
     endsAt,
     status: now < new Date(game.startsAt).getTime()
       ? "scheduled"
@@ -447,14 +598,42 @@ async function listGames(req, res) {
       },
     },
     {
+      $lookup: {
+        from: Payment.collection.name,
+        let: { gameId: "$_id" },
+        pipeline: [
+          {
+            $match: {
+              $expr: {
+                $and: [
+                  { $eq: ["$game", "$$gameId"] },
+                  { $ne: ["$status", "expired"] },
+                  { $ne: ["$status", "refunded"] },
+                ],
+              },
+            },
+          },
+          { $count: "count" },
+        ],
+        as: "activePayments",
+      },
+    },
+    {
       $project: {
         title: 1,
         code: 1,
         startsAt: 1,
         secondsPerQuestion: 1,
+        entryFeeCents: 1,
+        firstPrizeCents: 1,
+        secondPrize: 1,
+        thirdPrize: 1,
+        luckyLoserPrize: 1,
+        prizeSettlement: 1,
         categories: 1,
         questionCount: { $size: "$questions" },
         participantCount: { $size: "$participations" },
+        activePaymentCount: { $ifNull: [{ $arrayElemAt: ["$activePayments.count", 0] }, 0] },
       },
     },
   ]);
@@ -476,5 +655,9 @@ module.exports = {
   updateGame,
   deleteGame,
   getWinners,
+  getPrizes,
+  selectLuckyLoser,
+  retryPrize,
+  confirmManualPrize,
   listWinners,
 };

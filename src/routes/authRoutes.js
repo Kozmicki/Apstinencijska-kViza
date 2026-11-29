@@ -2,6 +2,7 @@ const express = require("express");
 const rateLimit = require("express-rate-limit");
 const { authenticate } = require("../middleware/auth");
 const { login, register, currentUser, changePassword } = require("../controllers/authController");
+const { connectStatus, connectOnboarding } = require("../controllers/connectController");
 
 const router = express.Router();
 const loginLimiter = rateLimit({
@@ -23,5 +24,7 @@ router.post("/login", loginLimiter, login);
 router.post("/register", registrationLimiter, register);
 router.get("/me", authenticate, currentUser);
 router.patch("/me/password", authenticate, changePassword);
+router.get("/me/connect", authenticate, connectStatus);
+router.post("/me/connect", authenticate, connectOnboarding);
 
 module.exports = router;

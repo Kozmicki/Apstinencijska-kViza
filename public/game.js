@@ -12,6 +12,11 @@ const logout = document.querySelector("#logout");
 const navbar = document.querySelector("#game-navbar");
 let game;
 let timerInterval;
+let paymentCheckTimer;
+let paymentCheckUntil = new URLSearchParams(location.search).get("payment") === "success"
+  ? Date.now() + 60_000
+  : 0;
+const paymentReturnStatus = new URLSearchParams(location.search).get("payment");
 
 function showGameMessage(text) {
   gameMessage.textContent = text;
@@ -69,26 +74,76 @@ function scheduleEndRefresh() {
   }, Math.min(untilEnd + 100, 2_147_483_647));
 }
 
+function schedulePaymentCheck() {
+  clearTimeout(paymentCheckTimer);
+  if (Date.now() >= paymentCheckUntil) {
+    joinButton.textContent = "Provjeri ili nastavi uplatu";
+    joinButton.classList.remove("hidden");
+    showGameMessage("Uplata još nije potvrđena. Osvježite stranicu za provjeru statusa.");
+    return;
+  }
+  paymentCheckTimer = window.setTimeout(refreshEntry, 2000);
+}
+
 async function refreshEntry() {
   try {
-    const { joined, completed, expired } = await api(`/api/games/${encodeURIComponent(code)}/entry`);
+    const { joined, completed, expired, paymentStatus } = await api(`/api/games/${encodeURIComponent(code)}/entry`);
     joinButton.classList.add("hidden");
     leaveButton.classList.toggle("hidden", !joined || completed || expired);
-    if (completed) {
+    if (paymentStatus === "refund_pending" || paymentStatus === "refund_failed") {
+      clearTimeout(paymentCheckTimer);
+      leaveButton.classList.add("hidden");
+      playView.classList.add("hidden");
+      showGameMessage(paymentStatus === "refund_pending"
+        ? "Povrat kotizacije je u obradi. Osvježite stranicu za provjeru statusa."
+        : "Povrat kotizacije nije uspio. Obratite se administratoru.");
+    } else if (completed) {
+      clearTimeout(paymentCheckTimer);
       await showProgress(await api(`/api/games/${encodeURIComponent(code)}/play`));
     } else if (expired) {
-      showGameMessage("Ovaj kviz je završio i više nije dostupan.");
+      clearTimeout(paymentCheckTimer);
+      showGameMessage(paymentStatus === "refunded"
+        ? "Kviz je završio prije potvrde plaćanja; Stripe je izvršio povrat kotizacije."
+        : paymentStatus === "refund_pending"
+          ? "Kviz je završio prije potvrde plaćanja; Stripe obrađuje povrat kotizacije."
+          : paymentStatus === "refund_failed"
+            ? "Kviz je završio, a automatski povrat nije uspio. Obratite se administratoru."
+            : "Ovaj kviz je završio i više nije dostupan.");
+    } else if (paymentStatus === "refunded") {
+      clearTimeout(paymentCheckTimer);
+      playView.classList.add("hidden");
+      joinButton.textContent = `Ponovno uplatite kotizaciju (${new Intl.NumberFormat("hr-HR", { style: "currency", currency: "EUR" }).format(game.entryFeeCents / 100)})`;
+      joinButton.classList.remove("hidden");
+      showGameMessage("Stripe je potvrdio povrat kotizacije. Za ponovnu prijavu potrebna je nova uplata.");
+    } else if (!joined && paymentReturnStatus === "success") {
+      showGameMessage(paymentStatus === "paid"
+        ? "Uplata je potvrđena. Učitavanje vaše prijave…"
+        : "Provjeravamo uplatu. Sudjelovanje će biti omogućeno čim Stripe potvrdi plaćanje.");
+      schedulePaymentCheck();
     } else if (Date.now() < new Date(game.startsAt).getTime()) {
       if (joined) {
+        clearTimeout(paymentCheckTimer);
         showGameMessage(`Prijavljeni ste. Igra automatski počinje ${new Date(game.startsAt).toLocaleString("hr-HR")}. Kategorije: ${formatGameCategories()}.`);
       } else {
+        joinButton.textContent = game.entryFeeCents > 0
+          ? `Uplatite kotizaciju (${new Intl.NumberFormat("hr-HR", { style: "currency", currency: "EUR" }).format(game.entryFeeCents / 100)})`
+          : "Prijavi se u igru";
         joinButton.classList.remove("hidden");
+        if (paymentReturnStatus === "cancelled") {
+          showGameMessage("Uplata nije dovršena. Za sudjelovanje je potrebno uplatiti kotizaciju.");
+        }
       }
     } else if (joined) {
+      clearTimeout(paymentCheckTimer);
       await loadProgress();
     } else {
+      joinButton.textContent = game.entryFeeCents > 0
+        ? `Uplatite kotizaciju (${new Intl.NumberFormat("hr-HR", { style: "currency", currency: "EUR" }).format(game.entryFeeCents / 100)})`
+        : "Prijavi se u igru";
       joinButton.classList.remove("hidden");
-      showGameMessage(`Igra je počela. Možete se priključiti i imati ${game.secondsPerQuestion} sekundi za svaki odgovor.`);
+      showGameMessage(game.entryFeeCents > 0
+        ? "Za sudjelovanje prvo je potrebno uplatiti kotizaciju."
+        : `Igra je počela. Možete se priključiti i imati ${game.secondsPerQuestion} sekundi za svaki odgovor.`);
     }
   } catch (error) {
     if (error.status === 401) requireLogin();
@@ -191,6 +246,12 @@ async function submitAnswer(selectedIndex) {
 
 joinButton.addEventListener("click", async () => {
   try {
+    if (game.entryFeeCents > 0) {
+      const { checkoutUrl, joined } = await api(`/api/games/${encodeURIComponent(code)}/payment`, { method: "POST", body: "{}" });
+      if (joined) await refreshEntry();
+      else location.href = checkoutUrl;
+      return;
+    }
     await api(`/api/games/${encodeURIComponent(code)}/join`, { method: "POST", body: "{}" });
     await refreshEntry();
   } catch (error) {
@@ -199,11 +260,17 @@ joinButton.addEventListener("click", async () => {
 });
 
 leaveButton.addEventListener("click", async () => {
-  if (!confirm("Odjaviti se iz kviza? Vaš trenutačni rezultat bit će uklonjen.")) return;
+  const refundNote = game.entryFeeCents > 0 ? " Bit će zatražen povrat cijele kotizacije." : "";
+  if (!confirm(`Odjaviti se iz kviza? Vaš trenutačni rezultat bit će uklonjen.${refundNote}`)) return;
   try {
-    await api(`/api/games/${encodeURIComponent(code)}/join`, { method: "DELETE" });
-    location.href = "/player.html";
+    const result = await api(`/api/games/${encodeURIComponent(code)}/join`, { method: "DELETE" });
+    if (result?.refundStatus) {
+      await refreshEntry();
+    } else {
+      location.href = "/player.html";
+    }
   } catch (error) {
+    playView.classList.add("hidden");
     showGameMessage(error.message);
   }
 });
@@ -231,7 +298,15 @@ async function init() {
     const data = await api(`/api/games/${encodeURIComponent(code)}`);
     game = data.game;
     gameTitle.textContent = game.title;
-    gameMeta.textContent = `${Date.now() < new Date(game.startsAt).getTime() ? "Početak" : "Počela"}: ${new Date(game.startsAt).toLocaleString("hr-HR")} · Završetak: ${new Date(game.endsAt).toLocaleString("hr-HR")} · ${game.questionCount} pitanja · ${game.secondsPerQuestion} sekundi po odgovoru`;
+    const entryFee = new Intl.NumberFormat("hr-HR", { style: "currency", currency: "EUR" })
+      .format((game.entryFeeCents || 0) / 100);
+    gameMeta.textContent = `${Date.now() < new Date(game.startsAt).getTime() ? "Početak" : "Počela"}: ${new Date(game.startsAt).toLocaleString("hr-HR")} · Završetak: ${new Date(game.endsAt).toLocaleString("hr-HR")} · ${game.questionCount} pitanja · ${game.secondsPerQuestion} sekundi po odgovoru · Kotizacija ${entryFee}`;
+    const prizes = [];
+    if (game.firstPrizeCents > 0) prizes.push(`1. mjesto: ${new Intl.NumberFormat("hr-HR", { style: "currency", currency: "EUR" }).format(game.firstPrizeCents / 100)}`);
+    if (game.secondPrize) prizes.push(`2. mjesto: ${game.secondPrize}`);
+    if (game.thirdPrize) prizes.push(`3. mjesto: ${game.thirdPrize}`);
+    if (game.luckyLoserPrize) prizes.push(`Lucky loser: ${game.luckyLoserPrize}`);
+    if (prizes.length) gameMeta.textContent += `\nNagrade:\n${prizes.join("\n")}`;
     if (Date.now() < new Date(game.startsAt).getTime()) {
       showGameMessage("Prijavite se sada ili nakon početka igre.");
     }

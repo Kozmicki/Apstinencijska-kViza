@@ -7,7 +7,7 @@ function rankPlayers(players) {
   let previousScore;
 
   return ordered.map((player, index) => {
-    if (index === 0 || player.score !== previousScore) rank = index + 1;
+    if (index === 0 || player.score !== previousScore) rank += 1;
     previousScore = player.score;
     return { ...player, rank };
   });

@@ -17,6 +17,10 @@ router.get("/winners", controller.listWinners);
 router.get("/games", controller.listGames);
 router.post("/games", controller.createGame);
 router.get("/games/:code/winners", controller.getWinners);
+router.get("/games/:code/prizes", controller.getPrizes);
+router.post("/games/:id/prizes/lucky-loser", controller.selectLuckyLoser);
+router.post("/games/:id/prizes/:awardId/retry", controller.retryPrize);
+router.post("/games/:id/prizes/:awardId/manual-paid", controller.confirmManualPrize);
 router.patch("/games/:id", controller.updateGame);
 router.delete("/games/:id", controller.deleteGame);
 

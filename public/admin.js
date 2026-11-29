@@ -427,7 +427,11 @@ function renderGames(games) {
     const title = document.createElement("h3");
     title.textContent = game.title;
     const details = document.createElement("p");
+    details.className = "game-prizes";
     details.textContent = `Početak ${new Date(game.startsAt).toLocaleString("hr-HR")} · završetak ${new Date(game.endsAt).toLocaleString("hr-HR")} · ${game.questionCount} pitanja · ${game.secondsPerQuestion} s po pitanju`;
+    details.textContent += ` · Kotizacija ${new Intl.NumberFormat("hr-HR", { style: "currency", currency: "EUR" }).format((game.entryFeeCents || 0) / 100)}`;
+    details.textContent += `\nNagrade:\n1. ${formatEntryFeeForAdmin(game.firstPrizeCents || 0)}\n2. ${game.secondPrize || "—"}\n3. ${game.thirdPrize || "—"}`;
+    if (game.luckyLoserPrize) details.textContent += `\nLucky loser: ${game.luckyLoserPrize}`;
     const categories = document.createElement("p");
     categories.textContent = `Kategorije: ${(game.categories || []).map((category) => category === UNCATEGORIZED_CATEGORY ? "Bez kategorije" : category).join(", ") || "Sve kategorije"}`;
     const status = document.createElement("p");
@@ -442,6 +446,7 @@ function renderGames(games) {
     link.rel = "noopener noreferrer";
     card.append(title, details, categories, status, code, link);
     appendGameRanking(card, game);
+    if (game.prizeSettlementStatus && game.status === "completed") appendPrizeDetails(card, game);
 
     const actions = document.createElement("div");
     actions.className = "game-actions";
@@ -459,8 +464,10 @@ function renderGames(games) {
     });
     actions.append(copyButton);
 
-    const canEdit = new Date(game.startsAt).getTime() > Date.now() && game.participantCount === 0;
-    const canDelete = game.status === "completed" || canEdit;
+    const canEdit = new Date(game.startsAt).getTime() > Date.now() &&
+      game.participantCount === 0 &&
+      game.activePaymentCount === 0;
+    const canDelete = (game.status === "completed" && game.activePaymentCount === 0 && !game.prizeSettlementStatus) || canEdit;
     status.textContent = game.status === "completed"
       ? "Igra je završena"
       : game.status === "scheduled"
@@ -470,7 +477,7 @@ function renderGames(games) {
           : "Igra je u tijeku";
     appendAction(actions, "Uredi", () => openEditor("game", game));
     actions.lastChild.disabled = !canEdit;
-    actions.lastChild.title = canEdit ? "" : "Igra se ne može mijenjati nakon početka ili prijave igrača.";
+    actions.lastChild.title = canEdit ? "" : "Igra se ne može mijenjati nakon početka, prijave igrača ili početka naplate.";
     appendAction(actions, "Ukloni", async () => {
       const confirmation = game.status === "completed"
         ? `Obrisati završenu igru „${game.title}”? S njom će se obrisati i svi rezultati.`
@@ -485,10 +492,108 @@ function renderGames(games) {
       }
     }, true);
     actions.lastChild.disabled = !canDelete;
-    actions.lastChild.title = canDelete ? "" : "Brisanje je dostupno nakon završetka igre.";
+    actions.lastChild.title = canDelete ? "" : "Brisanje nije dostupno uz aktivne naplate ili evidenciju nagrada.";
     card.append(actions);
     list.append(card);
   }
+}
+
+function appendPrizeDetails(card, game) {
+  const details = document.createElement("details");
+  const summary = document.createElement("summary");
+  summary.textContent = "Nagrade i isplate";
+  const content = document.createElement("div");
+  details.append(summary, content);
+  async function loadPrizes() {
+    content.textContent = "Učitavanje nagrada…";
+    try {
+      const { status, awards, luckyStatus, luckyCandidates } = await api(`/api/admin/games/${encodeURIComponent(game.code)}/prizes`);
+      content.replaceChildren();
+      if (status === "waiting") {
+        content.textContent = "Obračun nagrada čeka obradu.";
+        return;
+      }
+      if (luckyStatus === "pending") {
+        const prompt = document.createElement("p");
+        prompt.textContent = "Odaberite Lucky losera među izjednačenim kandidatima:";
+        content.append(prompt);
+        for (const candidate of luckyCandidates) {
+          const row = document.createElement("p");
+          row.textContent = `${candidate.username} · ${candidate.answered} odgovorenih pitanja `;
+          appendAction(row, "Odaberi", async () => {
+            if (!confirm(`Dodijeliti Lucky loser nagradu igraču ${candidate.username}?`)) return;
+            try {
+              await api(`/api/admin/games/${game.id}/prizes/lucky-loser`, {
+                method: "POST", body: JSON.stringify({ userId: candidate.userId }),
+              });
+              await loadPrizes();
+            } catch (error) {
+              showMessage(error.message);
+            }
+          });
+          content.append(row);
+        }
+      } else if (luckyStatus === "unavailable") {
+        const note = document.createElement("p");
+        note.textContent = "Lucky loser nije dodijeljen: nema barem dva prihvatljiva igrača.";
+        content.append(note);
+      }
+      if (!awards.length && luckyStatus !== "pending" && luckyStatus !== "unavailable") {
+        content.textContent = "Nema nagrađenih igrača.";
+      }
+      const labels = {
+        queued: "u obradi",
+        processing: "Stripe prijenos u obradi — ne isplaćivati ručno",
+        transferred: "preneseno na Stripe račun; bankovna isplata ovisi o Stripeu",
+        manual: "čeka ručnu isplatu",
+        manual_paid: "ručna isplata potvrđena",
+        review: "potrebna provjera Stripea — ne isplaćivati ponovno bez provjere",
+      };
+      for (const award of awards) {
+        const row = document.createElement("p");
+        const prize = award.kind === "cash" ? formatEntryFeeForAdmin(award.amountCents) : award.description;
+        const label = award.kind !== "cash" && award.status === "manual"
+          ? "čeka uručenje"
+          : award.kind !== "cash" && award.status === "manual_paid"
+            ? "uručenje potvrđeno"
+            : labels[award.status] || "status nepoznat";
+        const place = award.kind === "lucky" ? "Lucky loser" : `${award.rank}. mjesto`;
+        row.textContent = `${place} · ${award.username} · ${prize} · ${label}`;
+        if (award.status === "manual") {
+          appendAction(row, award.kind === "cash" ? "Potvrdi ručnu isplatu" : "Potvrdi uručenje", async () => {
+            if (!confirm(award.kind === "cash"
+              ? `Potvrditi da je ${award.username} ručno isplaćeno ${prize}?`
+              : `Potvrditi da je ${award.username} uručena nagrada „${prize}”?`)) return;
+            try {
+              await api(`/api/admin/games/${game.id}/prizes/${award.id}/manual-paid`, { method: "POST" });
+              row.textContent = `${place} · ${award.username} · ${prize} · ${award.kind === "cash" ? "ručna isplata potvrđena" : "uručenje potvrđeno"}`;
+            } catch (error) {
+              showMessage(error.message);
+            }
+          });
+        } else if (award.status === "review" && award.failureCode === "balance_insufficient") {
+          appendAction(row, "Ponovi nakon nadoplate Stripe stanja", async () => {
+            if (!confirm("Ponovno pokrenuti prijenos nakon nadoplate Stripe stanja?")) return;
+            try {
+              await api(`/api/admin/games/${game.id}/prizes/${award.id}/retry`, { method: "POST" });
+              row.textContent = `${award.rank}. ${award.username} · ${prize} · prijenos čeka ponovnu obradu`;
+            } catch (error) {
+              showMessage(error.message);
+            }
+          });
+        }
+        content.append(row);
+      }
+    } catch (error) {
+      content.textContent = `Nagrade nije moguće učitati: ${error.message}`;
+    }
+  }
+  details.addEventListener("toggle", () => { if (details.open) loadPrizes(); });
+  card.append(details);
+}
+
+function formatEntryFeeForAdmin(amountCents) {
+  return new Intl.NumberFormat("hr-HR", { style: "currency", currency: "EUR" }).format(amountCents / 100);
 }
 
 function appendGameRanking(card, game) {
@@ -748,6 +853,7 @@ function addEditorField(container, labelText, name, value, type = "text", option
   if (options.required) input.required = true;
   if (options.min !== undefined) input.min = String(options.min);
   if (options.max !== undefined) input.max = String(options.max);
+  if (options.step !== undefined) input.step = String(options.step);
   if (options.maxLength !== undefined) input.maxLength = options.maxLength;
   label.append(input);
   container.append(label);
@@ -779,6 +885,11 @@ function openEditor(type, record) {
     addEditorField(fields, "Početak igre", "startsAt", localDateTimeValue(record.startsAt), "datetime-local", { required: true });
     addEditorField(fields, "Broj pitanja (odabir iz baze)", "questionCount", record.questionCount, "number", { required: true, min: 1 });
     addEditorField(fields, "Vrijeme za odgovor po pitanju (sekunde)", "secondsPerQuestion", record.secondsPerQuestion, "number", { required: true, min: 5, max: 600 });
+    addEditorField(fields, "Kotizacija po igraču (EUR)", "entryFee", ((record.entryFeeCents || 0) / 100).toFixed(2), "number", { required: true, min: 0, max: 999999.99, step: 0.01 });
+    addEditorField(fields, "Nagrada za 1. mjesto (EUR)", "prize1", ((record.firstPrizeCents || 0) / 100).toFixed(2), "number", { required: true, min: 0, max: 999999.99, step: 0.01 });
+    addEditorField(fields, "Nagrada za 2. mjesto", "prize2", record.secondPrize || "", "text", { maxLength: 200 });
+    addEditorField(fields, "Nagrada za 3. mjesto", "prize3", record.thirdPrize || "", "text", { maxLength: 200 });
+    addEditorField(fields, "Lucky loser nagrada", "luckyLoserPrize", record.luckyLoserPrize || "", "text", { maxLength: 200 });
     const categoryPicker = document.createElement("fieldset");
     categoryPicker.className = "category-picker";
     const legend = document.createElement("legend");
@@ -927,6 +1038,11 @@ document.querySelector("#game-form").addEventListener("submit", async (event) =>
         startsAt: new Date(values.get("startsAt")).toISOString(),
         questionCount: Number(values.get("questionCount")),
         secondsPerQuestion: Number(values.get("secondsPerQuestion")),
+        entryFeeCents: Math.round(Number(values.get("entryFee")) * 100),
+        firstPrizeCents: Math.round(Number(values.get("prize1")) * 100),
+        secondPrize: values.get("prize2"),
+        thirdPrize: values.get("prize3"),
+        luckyLoserPrize: values.get("luckyLoserPrize"),
         categories,
       }),
     });
@@ -995,6 +1111,11 @@ document.querySelector("#edit-form").addEventListener("submit", async (event) =>
       body.startsAt = new Date(values.get("startsAt")).toISOString();
       body.questionCount = Number(values.get("questionCount"));
       body.secondsPerQuestion = Number(values.get("secondsPerQuestion"));
+      body.entryFeeCents = Math.round(Number(values.get("entryFee")) * 100);
+      body.firstPrizeCents = Math.round(Number(values.get("prize1")) * 100);
+      body.secondPrize = values.get("prize2");
+      body.thirdPrize = values.get("prize3");
+      body.luckyLoserPrize = values.get("luckyLoserPrize");
       body.categories = getSelectedCategories(event.currentTarget);
     } else {
       url = `/api/admin/users/${record.id}`;

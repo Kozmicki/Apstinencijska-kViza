@@ -3,6 +3,7 @@ const app = require("./app");
 const connectDatabase = require("./config/database");
 const { port, adminUsername, adminPassword } = require("./config/env");
 const User = require("./models/User");
+const { startPrizeWorker } = require("./services/prizeSettlement");
 
 async function ensureAdmin() {
   const existingAdmin = await User.findOne({ role: "admin" }).select("_id");
@@ -15,7 +16,10 @@ async function ensureAdmin() {
 async function start() {
   await connectDatabase();
   await ensureAdmin();
-  app.listen(port, () => console.log(`Apstinencijska kViza radi na http://localhost:${port}`));
+  app.listen(port, () => {
+    console.log(`Apstinencijska kViza radi na http://localhost:${port}`);
+    startPrizeWorker();
+  });
 }
 
 start().catch((error) => {

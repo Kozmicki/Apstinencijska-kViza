@@ -14,7 +14,7 @@ test("ranking orders by score and shares rank for ties regardless of completion 
     [
       { username: "Maja", score: 4, rank: 1 },
       { username: "Zora", score: 4, rank: 1 },
-      { username: "Ana", score: 3, rank: 3 },
+      { username: "Ana", score: 3, rank: 2 },
     ],
   );
 });

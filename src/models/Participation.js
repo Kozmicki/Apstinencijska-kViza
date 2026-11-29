@@ -18,8 +18,9 @@ const participationSchema = new mongoose.Schema(
     questionStartedAt: { type: Date, default: null },
     completedAt: { type: Date, default: null },
     answers: { type: [answerSchema], default: [] },
+    prizeLockedAt: { type: Date, default: null },
   },
-  { timestamps: true },
+  { timestamps: true, optimisticConcurrency: true },
 );
 
 participationSchema.index({ game: 1, user: 1 }, { unique: true });

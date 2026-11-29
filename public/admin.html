@@ -87,6 +87,11 @@
             <label>Početak igre<input name="startsAt" type="datetime-local" required></label>
             <label>Broj pitanja<input name="questionCount" type="number" min="1" value="10" required></label>
             <label>Vrijeme za odgovor po pitanju (sekunde)<input name="secondsPerQuestion" type="number" min="5" max="600" value="40" required></label>
+            <label>Kotizacija po igraču (EUR)<input name="entryFee" type="number" min="0" max="999999.99" step="0.01" value="0" required></label>
+            <label>Nagrada za 1. mjesto (EUR)<input name="prize1" type="number" min="0" max="999999.99" step="0.01" value="0" required></label>
+            <label>Nagrada za 2. mjesto<input name="prize2" maxlength="200" placeholder="Opišite nagradu (opcionalno)"></label>
+            <label>Nagrada za 3. mjesto<input name="prize3" maxlength="200" placeholder="Opišite nagradu (opcionalno)"></label>
+            <label>Lucky loser nagrada<input name="luckyLoserPrize" maxlength="200" placeholder="Opišite nagradu (opcionalno)"></label>
             <fieldset class="category-picker">
               <legend>Kategorije pitanja</legend>
               <p class="muted">Odaberite kategorije za ograničen izbor. Ako ništa ne označite, pitanja se biraju iz svih kategorija.</p>

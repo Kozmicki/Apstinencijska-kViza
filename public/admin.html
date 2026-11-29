@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="hr">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Administracija — Apstinencijska kViza</title>
+    <link rel="stylesheet" href="/vendor/bootstrap/css/bootstrap.min.css">
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body>
+    <main class="shell wide">
+      <nav id="admin-navbar" class="navbar navbar-expand-lg navbar-dark bg-dark rounded-3 mb-4 hidden">
+        <div class="container-fluid">
+          <a class="navbar-brand" href="/admin.html">AK · Admin</a>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#admin-nav" aria-controls="admin-nav" aria-expanded="false" aria-label="Otvori navigaciju">
+            <span class="navbar-toggler-icon"></span>
+          </button>
+          <div class="collapse navbar-collapse" id="admin-nav">
+            <ul class="navbar-nav me-auto">
+              <li class="nav-item"><a class="nav-link active" href="#questions" data-admin-view="questions">Baza pitanja</a></li>
+              <li class="nav-item"><a class="nav-link" href="#csv" data-admin-view="csv">CSV izvoz</a></li>
+              <li class="nav-item"><a class="nav-link" href="#games" data-admin-view="games">Nova igra i igre</a></li>
+              <li class="nav-item"><a class="nav-link" href="#users" data-admin-view="users">Korisnici</a></li>
+              <li class="nav-item"><a class="nav-link" href="#winners" data-admin-view="winners">Pobjednici</a></li>
+              <li class="nav-item"><a class="nav-link" href="/admin-api.html">API</a></li>
+            </ul>
+            <span id="admin-identity" class="navbar-text me-3"></span>
+            <a class="nav-link me-3" href="/account.html">Moj račun</a>
+            <button id="logout" class="btn btn-outline-light btn-sm" type="button">Odjava</button>
+          </div>
+        </div>
+      </nav>
+
+      <section id="admin-login" class="panel narrow">
+        <h1 class="h2">Admin prijava</h1>
+        <form id="login-form" class="stack">
+          <label>Korisničko ime<input name="username" autocomplete="username" required></label>
+          <label>Lozinka<input name="password" type="password" autocomplete="current-password" required></label>
+          <button type="submit">Prijavi se</button>
+          <p class="message" role="status"></p>
+        </form>
+      </section>
+
+      <section id="dashboard" class="hidden">
+        <p id="notice" class="message mb-3" role="status"></p>
+
+        <section class="panel admin-view" data-admin-panel="questions">
+          <h1 class="h2">Baza pitanja</h1>
+          <form id="question-form" class="stack">
+            <label>Pitanje<textarea name="text" rows="3" maxlength="1000" required></textarea></label>
+            <div class="answer-fields">
+              <label>Odgovor A<input name="choice0" required></label>
+              <label>Odgovor B<input name="choice1" required></label>
+              <label>Odgovor C<input name="choice2" required></label>
+              <label>Odgovor D<input name="choice3" required></label>
+            </div>
+            <label>Točan odgovor<select name="correctIndex"><option value="0">A</option><option value="1">B</option><option value="2">C</option><option value="3">D</option></select></label>
+            <div id="question-categories"></div>
+            <datalist id="category-suggestions"></datalist>
+            <button class="add-question-button" type="submit">Dodaj pitanje</button>
+          </form>
+          <h2 class="h4 mt-4">Pitanja <span id="question-count" class="count"></span></h2>
+          <ul id="question-list" class="item-list"></ul>
+        </section>
+
+        <section class="panel admin-view hidden" data-admin-panel="csv">
+          <h1 class="h2">CSV izvoz pitanja</h1>
+          <p class="muted">Preuzmite nasumičan skup pitanja s kategorijama i odgovorima.</p>
+          <form id="question-export-form" class="export-form">
+            <label>Broj nasumičnih pitanja
+              <input id="question-export-count" name="count" type="number" min="1" value="10" required>
+            </label>
+            <fieldset class="category-picker">
+              <legend>Kategorije</legend>
+              <p class="muted">Odaberite jednu ili više kategorija za izvoz. Prazan odabir uključuje sve kategorije.</p>
+              <div id="export-category-options" class="category-options"></div>
+            </fieldset>
+            <button type="submit">Preuzmi CSV</button>
+            <p id="question-export-message" class="message" role="status"></p>
+          </form>
+        </section>
+
+        <section class="panel admin-view hidden" data-admin-panel="games">
+          <h1 class="h2">Nova igra</h1>
+          <form id="game-form" class="stack">
+            <label>Naziv igre<input name="title" maxlength="120" required></label>
+            <label>Početak igre<input name="startsAt" type="datetime-local" required></label>
+            <label>Broj pitanja<input name="questionCount" type="number" min="1" value="10" required></label>
+            <label>Vrijeme za odgovor po pitanju (sekunde)<input name="secondsPerQuestion" type="number" min="5" max="600" value="40" required></label>
+            <fieldset class="category-picker">
+              <legend>Kategorije pitanja</legend>
+              <p class="muted">Odaberite kategorije za ograničen izbor. Ako ništa ne označite, pitanja se biraju iz svih kategorija.</p>
+              <div id="game-category-options" class="category-options"></div>
+            </fieldset>
+            <p class="muted game-duration-preview" role="status"></p>
+            <button type="submit">Kreiraj igru</button>
+          </form>
+          <h2 class="h4 mt-5">Kreirane igre</h2>
+          <div id="game-list" class="game-list"></div>
+        </section>
+
+        <section class="panel admin-view hidden" data-admin-panel="users">
+          <h1 class="h2">Korisnici</h1>
+          <form id="user-form" class="stack mb-4">
+            <label>Korisničko ime<input name="username" minlength="3" maxlength="40" required></label>
+            <label>Privremena lozinka<input name="password" type="password" minlength="8" required></label>
+            <label>Uloga<select name="role"><option value="player">Igrač</option><option value="admin">Admin</option></select></label>
+            <button type="submit">Kreiraj korisnika</button>
+          </form>
+          <h2 class="h4">Kreirani korisnici <span id="user-count" class="count"></span></h2>
+          <ul id="user-list" class="item-list"></ul>
+        </section>
+
+        <section class="panel admin-view hidden" data-admin-panel="winners">
+          <h1 class="h2">Pobjednici igara</h1>
+          <p class="muted">Završeni igrači rangirani su po broju točnih odgovora. Izjednačeni rezultati dijele mjesto.</p>
+          <fieldset id="winner-category-filter" class="category-picker">
+            <legend>Filtriraj igre po kategorijama</legend>
+            <p class="muted">Prazan odabir prikazuje sve igre. Igre bez ograničenja kategorija prikazuju se uz svaki odabrani filter.</p>
+            <div id="winner-category-options" class="category-options"></div>
+          </fieldset>
+          <div id="winners-list" class="game-list"></div>
+        </section>
+      </section>
+
+      <div class="modal fade" id="edit-modal" tabindex="-1" aria-labelledby="edit-modal-title" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+          <form id="edit-form" class="modal-content">
+            <div class="modal-header">
+              <h2 class="modal-title fs-5" id="edit-modal-title">Uredi</h2>
+              <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Zatvori"></button>
+            </div>
+            <div id="edit-fields" class="modal-body stack"></div>
+            <div class="modal-footer">
+              <p id="edit-error" class="message me-auto" role="status"></p>
+              <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Odustani</button>
+              <button type="submit" class="btn btn-primary">Spremi promjene</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <footer class="site-footer d-flex flex-column flex-md-row justify-content-between align-items-center gap-2 rounded-4 border px-3 py-3 mt-4">
+        <span>&copy; <span data-current-year></span> Apstinencijska kViza. Sva prava pridržana.</span>
+        <span class="footer-credit">Developed by Nenad Kežić</span>
+      </footer>
+    </main>
+    <script src="/vendor/bootstrap/js/bootstrap.bundle.min.js" defer></script>
+    <script src="/footer.js" defer></script>
+    <script src="/admin.js" defer></script>
+  </body>
+</html>

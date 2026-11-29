@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="hr">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>API — Apstinencijska kViza</title>
+    <link rel="stylesheet" href="/vendor/bootstrap/css/bootstrap.min.css">
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body>
+    <main class="shell wide">
+      <nav id="admin-api-navbar" class="navbar navbar-expand-lg navbar-dark bg-dark rounded-3 mb-4 hidden">
+        <div class="container-fluid">
+          <a class="navbar-brand" href="/admin.html">AK · Admin</a>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#admin-api-nav" aria-controls="admin-api-nav" aria-expanded="false" aria-label="Otvori navigaciju">
+            <span class="navbar-toggler-icon"></span>
+          </button>
+          <div class="collapse navbar-collapse" id="admin-api-nav">
+            <ul class="navbar-nav me-auto">
+              <li class="nav-item"><a class="nav-link" href="/admin.html">Nadzorna ploča</a></li>
+              <li class="nav-item"><a class="nav-link active" href="/admin-api.html">API</a></li>
+            </ul>
+            <span id="admin-api-identity" class="navbar-text me-3"></span>
+            <a class="nav-link me-3" href="/account.html">Moj račun</a>
+            <button id="admin-api-logout" class="btn btn-outline-light btn-sm" type="button">Odjava</button>
+          </div>
+        </div>
+      </nav>
+
+      <section id="admin-api-content" class="hidden">
+        <p id="admin-api-message" class="message mb-3" role="status"></p>
+        <header class="panel">
+          <p class="eyebrow">ADMINISTRACIJA</p>
+          <h1 class="h2">REST API</h1>
+          <p class="muted mb-2">API omogućuje drugim sučeljima pristup istoj igri preko JSON zahtjeva. Osnovni URL:</p>
+          <code id="api-base-url"></code>
+          <p class="muted mt-3 mb-0">Zaštićene rute traže zaglavlje <code>Authorization: Bearer &lt;token&gt;</code>. Token se izdaje pri prijavi; ova stranica ga koristi iz postojeće admin sesije. Admin rute dodatno provjeravaju ulogu.</p>
+        </header>
+
+        <section class="panel">
+          <h2 class="h4">Što API podržava</h2>
+          <div class="table-responsive">
+            <table class="table table-dark table-striped align-middle api-table">
+              <thead><tr><th>Metoda</th><th>Ruta</th><th>Pristup</th><th>Namjena / podaci</th></tr></thead>
+              <tbody>
+                <tr><td><span class="api-method get">GET</span></td><td><code>/api/health</code></td><td>Javno</td><td>Provjera dostupnosti.</td></tr>
+                <tr><td><span class="api-method post">POST</span></td><td><code>/api/auth/login</code></td><td>Javno</td><td>Prijava; tijelo: <code>username</code>, <code>password</code>. Vraća token i korisnika.</td></tr>
+                <tr><td><span class="api-method post">POST</span></td><td><code>/api/auth/register</code></td><td>Javno</td><td>Registracija igrača; tijelo: <code>username</code>, <code>password</code>.</td></tr>
+                <tr><td><span class="api-method get">GET</span></td><td><code>/api/auth/me</code></td><td>Prijavljen</td><td>Trenutačni korisnik i uloga.</td></tr>
+                <tr><td><span class="api-method patch">PATCH</span></td><td><code>/api/auth/me/password</code></td><td>Prijavljen</td><td>Promjena lozinke; tijelo: <code>currentPassword</code>, <code>newPassword</code>.</td></tr>
+                <tr><td><span class="api-method get">GET</span></td><td><code>/api/games/:code</code></td><td>Javno</td><td>Javni detalji igre bez točnih odgovora.</td></tr>
+                <tr><td><span class="api-method get">GET</span></td><td><code>/api/games/:code/leaderboard</code></td><td>Javno</td><td>Rezultati igre poredani po točnim odgovorima.</td></tr>
+                <tr><td><span class="api-method get">GET</span></td><td><code>/api/games/mine</code></td><td>Igrač</td><td>Prijavljene igre i vlastiti rezultati.</td></tr>
+                <tr><td><span class="api-method get">GET</span></td><td><code>/api/games/available</code></td><td>Igrač</td><td>Igre dostupne za prijavu.</td></tr>
+                <tr><td><span class="api-method post">POST</span></td><td><code>/api/games/:code/join</code></td><td>Igrač</td><td>Prijava u igru.</td></tr>
+                <tr><td><span class="api-method delete">DELETE</span></td><td><code>/api/games/:code/join</code></td><td>Igrač</td><td>Odjava iz igre prije završetka.</td></tr>
+                <tr><td><span class="api-method get">GET</span></td><td><code>/api/games/:code/entry</code></td><td>Igrač</td><td>Status vlastite prijave.</td></tr>
+                <tr><td><span class="api-method get">GET</span></td><td><code>/api/games/:code/play</code></td><td>Igrač</td><td>Trenutačno pitanje, ponuđeni odgovori i rok; bez točnog odgovora.</td></tr>
+                <tr><td><span class="api-method post">POST</span></td><td><code>/api/games/:code/answer</code></td><td>Igrač</td><td>Slanje odgovora; tijelo: <code>selectedIndex</code> od 0 do 3.</td></tr>
+                <tr><td><span class="api-method get">GET</span></td><td><code>/api/admin/questions</code></td><td>Admin</td><td>Čitanje banke pitanja, uključujući odgovore i indeks točnog odgovora.</td></tr>
+                <tr><td><span class="api-method get">GET</span></td><td><code>/api/admin/questions/export?count=10&amp;categories=Povijest</code></td><td>Admin</td><td>CSV izvoz nasumičnih pitanja; ponovi <code>categories</code> za više kategorija.</td></tr>
+                <tr><td><span class="api-method post">POST</span></td><td><code>/api/admin/questions</code></td><td>Admin</td><td>Dodavanje pitanja: <code>text</code>, opcionalni <code>categories</code>, četiri <code>choices</code>, <code>correctIndex</code>.</td></tr>
+                <tr><td><span class="api-method patch">PATCH</span></td><td><code>/api/admin/questions/:id</code></td><td>Admin</td><td>Uređivanje pitanja.</td></tr>
+                <tr><td><span class="api-method delete">DELETE</span></td><td><code>/api/admin/questions/:id</code></td><td>Admin</td><td>Brisanje pitanja iz banke.</td></tr>
+                <tr><td><span class="api-method get">GET</span></td><td><code>/api/admin/users</code></td><td>Admin</td><td>Popis korisnika; lozinke i hash-evi se ne vraćaju.</td></tr>
+                <tr><td><span class="api-method post">POST</span></td><td><code>/api/admin/users</code></td><td>Admin</td><td>Kreiranje korisnika: <code>username</code>, <code>password</code>, <code>role</code>.</td></tr>
+                <tr><td><span class="api-method patch">PATCH</span></td><td><code>/api/admin/users/:id</code></td><td>Admin</td><td>Uređivanje korisničkog računa.</td></tr>
+                <tr><td><span class="api-method delete">DELETE</span></td><td><code>/api/admin/users/:id</code></td><td>Admin</td><td>Uklanjanje igrača, njegovih prijava i rezultata. Administratorske račune nije moguće ukloniti ovom rutom.</td></tr>
+                <tr><td><span class="api-method get">GET</span></td><td><code>/api/admin/games</code></td><td>Admin</td><td>Popis igara, status, kategorije i poveznice.</td></tr>
+                <tr><td><span class="api-method get">GET</span></td><td><code>/api/admin/winners?categories=Povijest</code></td><td>Admin</td><td>Globalni poredak; ponovi <code>categories</code> za filtriranje. Rezultat i broj pitanja računaju se samo iz odabranih kategorija.</td></tr>
+                <tr><td><span class="api-method post">POST</span></td><td><code>/api/admin/games</code></td><td>Admin</td><td>Kreiranje igre: <code>title</code>, <code>startsAt</code>, <code>questionCount</code>, <code>secondsPerQuestion</code>, opcionalno <code>categories</code>.</td></tr>
+                <tr><td><span class="api-method patch">PATCH</span></td><td><code>/api/admin/games/:id</code></td><td>Admin</td><td>Uređivanje igre prije početka i prijava igrača.</td></tr>
+                <tr><td><span class="api-method delete">DELETE</span></td><td><code>/api/admin/games/:id</code></td><td>Admin</td><td>Brisanje dopuštenih igara i pripadajućih rezultata.</td></tr>
+                <tr><td><span class="api-method get">GET</span></td><td><code>/api/admin/games/:code/winners</code></td><td>Admin</td><td>Završeni pokušaji i poredak po točnim odgovorima.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="muted mb-0">Uspješni zahtjevi vraćaju JSON (osim CSV izvoza i odgovora <code>204</code>). Greške vraćaju JSON objekt s poljem <code>error</code>. Kategorije igre izostavljene ili poslane kao prazna lista znače sve kategorije.</p>
+        </section>
+
+        <section class="panel">
+          <h2 class="h4">Sirovi JSON podaci</h2>
+          <p class="muted">Preglednik izvršava samo GET zahtjeve uz vaš admin token. Točni odgovori dostupni su samo u admin prikazu pitanja; podaci za igru ne otkrivaju ih igračima.</p>
+          <div class="api-json-controls">
+            <label>JSON resurs
+              <select id="json-resource">
+                <option value="me">Moja admin sesija — GET /api/auth/me</option>
+                <option value="questions">Baza pitanja — GET /api/admin/questions</option>
+                <option value="games">Igre — GET /api/admin/games</option>
+                <option value="users">Korisnici — GET /api/admin/users</option>
+                <option value="global-winners">Globalni poredak — GET /api/admin/winners</option>
+                <option value="winners">Poredak igre — GET /api/admin/games/:code/winners</option>
+                <option value="leaderboard">Javna rang-lista — GET /api/games/:code/leaderboard</option>
+              </select>
+            </label>
+            <label id="json-game-field" class="hidden">Igra
+              <select id="json-game"></select>
+            </label>
+            <div class="d-flex gap-2">
+              <button id="load-json" type="button">Učitaj JSON</button>
+              <button id="copy-json" class="button secondary" type="button" disabled>Kopiraj JSON</button>
+            </div>
+          </div>
+          <p id="json-status" class="message" role="status"></p>
+          <pre id="json-output" class="api-json-output" aria-live="polite">Odaberite resurs i kliknite „Učitaj JSON”.</pre>
+        </section>
+
+        <section class="panel">
+          <h2 class="h4">API zahtjev</h2>
+          <p class="muted">Izvršavajte zahtjeve prema dokumentiranim admin rutama. URL nije slobodan unos; zahtjevi koriste samo ovaj API i postojeću admin autentikaciju. DELETE zahtjevi traže potvrdu.</p>
+          <form id="api-request-form" class="stack">
+            <label>Endpoint
+              <select id="api-request-endpoint">
+                <option value="me">GET /api/auth/me</option>
+                <option value="questions">GET /api/admin/questions</option>
+                <option value="create-question">POST /api/admin/questions</option>
+                <option value="update-question">PATCH /api/admin/questions/:id</option>
+                <option value="delete-question">DELETE /api/admin/questions/:id</option>
+                <option value="users">GET /api/admin/users</option>
+                <option value="create-user">POST /api/admin/users</option>
+                <option value="update-user">PATCH /api/admin/users/:id</option>
+                <option value="delete-user">DELETE /api/admin/users/:id</option>
+                <option value="games">GET /api/admin/games</option>
+                <option value="global-winners">GET /api/admin/winners</option>
+                <option value="create-game">POST /api/admin/games</option>
+                <option value="update-game">PATCH /api/admin/games/:id</option>
+                <option value="delete-game">DELETE /api/admin/games/:id</option>
+                <option value="winners">GET /api/admin/games/:code/winners</option>
+              </select>
+            </label>
+            <label id="api-request-param-field" class="hidden"><span id="api-request-param-label">ID ili kod</span>
+              <input id="api-request-param" autocomplete="off">
+            </label>
+            <label id="api-request-body-field" class="hidden">JSON tijelo zahtjeva
+              <textarea id="api-request-body" rows="8" spellcheck="false"></textarea>
+            </label>
+            <div class="d-flex gap-2">
+              <button id="send-api-request" type="submit">Pošalji zahtjev</button>
+            </div>
+          </form>
+          <p id="api-request-status" class="message" role="status"></p>
+          <pre id="api-request-output" class="api-json-output" aria-live="polite">Odaberite endpoint i pošaljite zahtjev za prikaz odgovora.</pre>
+        </section>
+      </section>
+
+      <footer class="site-footer d-flex flex-column flex-md-row justify-content-between align-items-center gap-2 rounded-4 border px-3 py-3 mt-4">
+        <span>&copy; <span data-current-year></span> Apstinencijska kViza. Sva prava pridržana.</span>
+        <span class="footer-credit">Developed by Nenad Kežić</span>
+      </footer>
+    </main>
+    <script src="/vendor/bootstrap/js/bootstrap.bundle.min.js" defer></script>
+    <script src="/footer.js" defer></script>
+    <script src="/admin-api.js" defer></script>
+  </body>
+</html>

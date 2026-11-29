@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="hr">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#151b1a">
+    <title>Apstinencijska kViza</title>
+    <link rel="stylesheet" href="/vendor/bootstrap/css/bootstrap.min.css">
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body>
+    <main class="shell">
+      <nav class="navbar navbar-expand-lg navbar-dark bg-dark rounded-3 mb-4">
+        <div class="container-fluid">
+          <a class="navbar-brand" href="/">AK · Apstinencijska kViza</a>
+        </div>
+      </nav>
+      <section class="panel intro">
+        <p class="eyebrow">PUB KVIZ</p>
+        <h1>Večeras se igra za znanje.</h1>
+        <p>Prijavite se ili kreirajte besplatan igrački račun. Administratorske račune otvara isključivo administrator.</p>
+      </section>
+      <div class="grid">
+        <section id="login" class="panel">
+          <h2>Prijava</h2>
+          <form id="login-form" class="stack">
+            <label>Korisničko ime<input name="username" autocomplete="username" required></label>
+            <label>Lozinka<input name="password" type="password" autocomplete="current-password" required></label>
+            <button type="submit">Prijavi se</button>
+            <p id="message" class="message" role="status"></p>
+          </form>
+        </section>
+        <section id="register" class="panel">
+          <h2>Kreiraj igrački račun</h2>
+          <form id="register-form" class="stack">
+            <label>Korisničko ime<input name="username" minlength="3" maxlength="40" autocomplete="username" required></label>
+            <label>Lozinka<input name="password" type="password" minlength="8" maxlength="128" autocomplete="new-password" required></label>
+            <label>Ponovi lozinku<input name="confirmPassword" type="password" minlength="8" maxlength="128" autocomplete="new-password" required></label>
+            <button type="submit">Registriraj igrača</button>
+            <p id="register-message" class="message" role="status"></p>
+          </form>
+        </section>
+      </div>
+      <footer class="site-footer d-flex flex-column flex-md-row justify-content-between align-items-center gap-2 rounded-4 border px-3 py-3 mt-4">
+        <span>&copy; <span data-current-year></span> Apstinencijska kViza. Sva prava pridržana.</span>
+        <span class="footer-credit">Developed by Nenad Kežić</span>
+        <span>Igrački račun ne može dobiti administratorske ovlasti.</span>
+      </footer>
+    </main>
+    <script src="/vendor/bootstrap/js/bootstrap.bundle.min.js" defer></script>
+    <script src="/footer.js" defer></script>
+    <script src="/login.js" defer></script>
+  </body>
+</html>

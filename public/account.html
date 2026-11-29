@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="hr">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Moj račun — Apstinencijska kViza</title>
+    <link rel="stylesheet" href="/vendor/bootstrap/css/bootstrap.min.css">
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body>
+    <main class="shell narrow">
+      <nav class="navbar navbar-expand-lg navbar-dark bg-dark rounded-3 mb-4">
+        <div class="container-fluid">
+          <a class="navbar-brand" href="/">AK · Moj račun</a>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#account-nav" aria-controls="account-nav" aria-expanded="false" aria-label="Otvori navigaciju">
+            <span class="navbar-toggler-icon"></span>
+          </button>
+          <div class="collapse navbar-collapse" id="account-nav">
+            <ul class="navbar-nav me-auto"><li class="nav-item"><a id="account-dashboard" class="nav-link" href="/">Natrag</a></li></ul>
+            <button id="logout" class="btn btn-outline-light btn-sm" type="button">Odjava</button>
+          </div>
+        </div>
+      </nav>
+      <section class="panel">
+        <p class="eyebrow">POSTAVKE</p>
+        <h1 class="h2">Moj račun</h1>
+        <p>Korisničko ime: <strong id="account-username">Učitavanje…</strong></p>
+      </section>
+      <section class="panel">
+        <h2>Promjena lozinke</h2>
+        <form id="password-form" class="stack">
+          <label>Trenutačna lozinka<input name="currentPassword" type="password" autocomplete="current-password" required></label>
+          <label>Nova lozinka<input name="newPassword" type="password" minlength="8" maxlength="128" autocomplete="new-password" required></label>
+          <label>Ponovi novu lozinku<input name="confirmPassword" type="password" minlength="8" maxlength="128" autocomplete="new-password" required></label>
+          <button type="submit">Spremi novu lozinku</button>
+          <p id="account-message" class="message" role="status"></p>
+        </form>
+      </section>
+      <footer class="site-footer d-flex flex-column flex-md-row justify-content-between align-items-center gap-2 rounded-4 border px-3 py-3 mt-4">
+        <span>&copy; <span data-current-year></span> Apstinencijska kViza. Sva prava pridržana.</span>
+        <span class="footer-credit">Developed by Nenad Kežić</span>
+        <span>Čuvajte svoju lozinku i ne dijelite je s drugim igračima.</span>
+      </footer>
+    </main>
+    <script src="/vendor/bootstrap/js/bootstrap.bundle.min.js" defer></script>
+    <script src="/footer.js" defer></script>
+    <script src="/account.js" defer></script>
+  </body>
+</html>

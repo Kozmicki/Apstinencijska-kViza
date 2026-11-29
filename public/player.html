@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="hr">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Igrači — Apstinencijska kViza</title>
+    <link rel="stylesheet" href="/vendor/bootstrap/css/bootstrap.min.css">
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body>
+    <main class="shell narrow">
+      <nav class="navbar navbar-expand-lg navbar-dark bg-dark rounded-3 mb-4">
+        <div class="container-fluid">
+          <a class="navbar-brand" href="/player.html">AK · Igrač</a>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#player-nav" aria-controls="player-nav" aria-expanded="false" aria-label="Otvori navigaciju">
+            <span class="navbar-toggler-icon"></span>
+          </button>
+          <div class="collapse navbar-collapse" id="player-nav">
+            <ul class="navbar-nav me-auto">
+              <li class="nav-item"><a class="nav-link active" href="#available-panel" data-player-view="available">Dostupne igre</a></li>
+              <li class="nav-item"><a class="nav-link" href="#my-games-panel" data-player-view="mine">Moje igre</a></li>
+              <li class="nav-item"><a class="nav-link" href="#results-panel" data-player-view="results">Rezultati</a></li>
+            </ul>
+            <span id="player-identity" class="navbar-text me-3"></span>
+            <a class="nav-link me-3" href="/account.html">Moj račun</a>
+            <button id="logout" class="btn btn-outline-light btn-sm" type="button">Odjava</button>
+          </div>
+        </div>
+      </nav>
+      <section id="available-panel" class="panel player-view" data-player-panel="available">
+        <p id="welcome" class="eyebrow">DOBRODOŠLI</p>
+        <h2>Dostupne igre</h2>
+        <p id="available-message" class="message" role="status">Učitavanje igara…</p>
+        <div id="available-games" class="game-list"></div>
+      </section>
+      <section id="my-games-panel" class="panel player-view hidden" data-player-panel="mine">
+        <h2>Moje igre</h2>
+        <p id="player-message" class="message" role="status">Učitavanje igara…</p>
+        <div id="player-games" class="game-list"></div>
+      </section>
+      <section id="results-panel" class="panel player-view hidden" data-player-panel="results">
+        <h2>Rezultati</h2>
+        <p id="results-message" class="message" role="status">Učitavanje rezultata…</p>
+        <div id="player-results" class="game-list"></div>
+      </section>
+      <footer class="site-footer d-flex flex-column flex-md-row justify-content-between align-items-center gap-2 rounded-4 border px-3 py-3 mt-4">
+        <span>&copy; <span data-current-year></span> Apstinencijska kViza. Sva prava pridržana.</span>
+        <span class="footer-credit">Developed by Nenad Kežić</span>
+      </footer>
+    </main>
+    <script src="/vendor/bootstrap/js/bootstrap.bundle.min.js" defer></script>
+    <script src="/footer.js" defer></script>
+    <script src="/player.js" defer></script>
+  </body>
+</html>

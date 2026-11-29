@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="hr">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Igra — Apstinencijska kViza</title>
+    <link rel="stylesheet" href="/vendor/bootstrap/css/bootstrap.min.css">
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body>
+    <main class="shell narrow">
+      <nav id="game-navbar" class="navbar navbar-expand-lg navbar-dark bg-dark rounded-3 mb-4 hidden">
+        <div class="container-fluid">
+          <a class="navbar-brand" href="/player.html">AK · Igrač</a>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#game-nav" aria-controls="game-nav" aria-expanded="false" aria-label="Otvori navigaciju">
+            <span class="navbar-toggler-icon"></span>
+          </button>
+          <div class="collapse navbar-collapse" id="game-nav">
+            <ul class="navbar-nav me-auto"><li class="nav-item"><a class="nav-link" href="/player.html">Moje igre</a></li></ul>
+            <span id="game-identity" class="navbar-text me-3"></span>
+            <a class="nav-link me-3" href="/account.html">Moj račun</a>
+            <button id="logout" class="btn btn-outline-light btn-sm" type="button">Odjava</button>
+          </div>
+        </div>
+      </nav>
+      <section id="game-view" class="panel">
+        <p class="eyebrow">KVIZ</p>
+        <h1 id="game-title" class="h2">Učitavanje igre…</h1>
+        <p id="game-message" class="message" role="status"></p>
+        <p id="game-meta" class="muted"></p>
+        <div class="d-flex flex-wrap gap-2">
+          <button id="join-button" class="hidden" type="button">Prijavi se u igru</button>
+          <button id="leave-game" class="btn btn-outline-danger btn-sm hidden" type="button">Odjavi se iz kviza</button>
+        </div>
+      </section>
+      <section id="play-view" class="panel hidden">
+        <div class="question-header"><span id="question-position" class="eyebrow"></span><span id="timer" class="timer"></span></div>
+        <p id="question-categories" class="question-categories"></p>
+        <h2 id="question-text"></h2>
+        <div id="choices" class="choices"></div>
+        <p id="play-message" class="message" role="status"></p>
+        <p id="score" class="muted"></p>
+      </section>
+      <section id="result-view" class="panel hidden"><p class="eyebrow">REZULTAT</p><h2 id="result-title"></h2><p id="result-game-title" class="muted"></p><p id="result-score"></p><h3>Rezultati kviza</h3><ol id="leaderboard" class="leaderboard"></ol></section>
+      <footer class="site-footer d-flex flex-column flex-md-row justify-content-between align-items-center gap-2 rounded-4 border px-3 py-3 mt-4">
+        <span>&copy; <span data-current-year></span> Apstinencijska kViza. Sva prava pridržana.</span>
+        <span class="footer-credit">Developed by Nenad Kežić</span>
+        <span id="game-code"></span>
+      </footer>
+    </main>
+    <script src="/vendor/bootstrap/js/bootstrap.bundle.min.js" defer></script>
+    <script src="/footer.js" defer></script>
+    <script src="/game.js" defer></script>
+  </body>
+</html>
